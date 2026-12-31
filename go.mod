@@ -1,8 +1,6 @@
 module github.com/abtris/hugo-netlify-autoupdater
 
-go 1.26.0
-
-toolchain go1.27.5
+go 1.27.5
 
 require (
 	github.com/BurntSushi/toml v1.6.0
