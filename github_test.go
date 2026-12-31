@@ -2,7 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/go-github/v93/github"
@@ -125,6 +130,94 @@ func TestGetPullRequestBody(t *testing.T) {
 	)
 	if body != expected {
 		t.Errorf("Expected %q and real %q)", expected, body)
+	}
+}
+
+func TestCreatePullRequestReplacesOldUpdates(t *testing.T) {
+	t.Parallel()
+	const pulls = "/repos/owner/repo/pulls"
+	const comments = "/repos/owner/repo/issues/12/comments"
+	const firstPage = `[
+		{"number":15,"title":"[hugo-updater] Update Hugo to version 0.100.0","head":{"ref":"updater/version-0.100.0","repo":{"full_name":"owner/repo"}}},
+		{"number":14,"title":"[hugo-updater] Update Hugo to version 0.99.0","head":{"ref":"manual","repo":{"full_name":"owner/repo"}}},
+		{"number":13,"title":"[hugo-updater] Update Hugo to version 0.99.0","head":{"ref":"updater/version-0.99.0","repo":{"full_name":"fork/repo"}}},
+		{"number":12,"title":"[hugo-updater] Update Hugo to version 0.99.0","head":{"ref":"updater/version-0.99.0","repo":{"full_name":"owner/repo"}}}
+	]`
+	const secondPage = `[
+		{"number":11,"title":"[hugo-updater] Update Hugo to version 0.101.0","head":{"ref":"updater/version-0.101.0","repo":{"full_name":"owner/repo"}}},
+		{"number":10,"title":"Manual update","head":{"ref":"updater/version-0.98.0","repo":{"full_name":"owner/repo"}}},
+		{"number":9,"title":"[hugo-updater] Update Hugo to version 0.98.0","head":{"ref":"updater/version-0.98.0","repo":{"full_name":"owner/repo"}}}
+	]`
+	for _, test := range []struct {
+		name   string
+		failAt string
+	}{
+		{name: "Success"},
+		{name: "CreateFailed", failAt: "POST " + pulls},
+		{name: "ListFailed", failAt: "GET " + pulls},
+		{name: "CommentFailed", failAt: "POST " + comments},
+		{name: "CloseFailed", failAt: "PATCH " + pulls + "/12"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			want := []string{
+				"POST " + pulls, "GET " + pulls, "GET " + pulls,
+				"POST " + comments, "PATCH " + pulls + "/12",
+				"POST /repos/owner/repo/issues/9/comments", "PATCH " + pulls + "/9",
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				call := r.Method + " " + r.URL.Path
+				if len(want) == 0 || call != want[0] {
+					t.Errorf("Unexpected request %s", call)
+					http.Error(w, "unexpected request", http.StatusBadRequest)
+					return
+				}
+				want = want[1:]
+				if call == test.failAt {
+					want = nil
+					http.Error(w, "failed", http.StatusInternalServerError)
+					return
+				}
+				switch call {
+				case "POST " + pulls:
+					fmt.Fprint(w, `{"number":15,"html_url":"https://github.com/owner/repo/pull/15"}`)
+				case "GET " + pulls:
+					query := r.URL.Query()
+					if query.Get("base") != "main" || query.Get("state") != "open" {
+						t.Errorf("Unexpected list query %s", r.URL.RawQuery)
+					}
+					if query.Get("page") == "2" {
+						fmt.Fprint(w, secondPage)
+					} else {
+						w.Header().Set("Link", fmt.Sprintf(`<http://%s%s?page=2>; rel="next"`, r.Host, pulls))
+						fmt.Fprint(w, firstPage)
+					}
+				default:
+					var body map[string]string
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Error(err)
+					}
+					if r.Method == "POST" && !strings.Contains(body["body"], "#15") {
+						t.Errorf("Missing replacement reference in %v", body)
+					}
+					if r.Method == "PATCH" && body["state"] != "closed" {
+						t.Errorf("Expected close, got %v", body)
+					}
+					fmt.Fprint(w, "{}")
+				}
+			}))
+			defer server.Close()
+			client, err := github.NewClient(github.WithURLs(github.Ptr(server.URL+"/"), nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = createPullRequest(context.Background(), client, "owner", "repo", "main", "0.100.0", "", "", getCommitBranch("0.100.0"))
+			if (err != nil) != (test.failAt != "") {
+				t.Errorf("Unexpected result %v", err)
+			}
+			if len(want) > 0 {
+				t.Errorf("Missing requests %v", want)
+			}
+		})
 	}
 }
 

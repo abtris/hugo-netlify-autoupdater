@@ -166,11 +166,13 @@ func getPullRequestBody(prSubject, releaseURL, releaseInfo string) string {
 	return fmt.Sprintf("%s\nMore details in %s\n\n%s", prSubject, releaseURL, sanitizeMentions(releaseInfo))
 }
 
+const pullRequestTitlePrefix = "[hugo-updater] Update Hugo to version "
+
 func createPullRequest(ctx context.Context, client *github.Client,
 	owner, repo, branch, hugoVersion, releaseURL, releaseInfo, commitBranch string) error {
 
 	prBranch := commitBranch
-	prSubject := fmt.Sprintf("[hugo-updater] Update Hugo to version %s", hugoVersion)
+	prSubject := pullRequestTitlePrefix + hugoVersion
 	prDescription := getPullRequestBody(prSubject, releaseURL, releaseInfo)
 	baseBranch := branch
 	newPR := github.CreatePullRequest{
@@ -188,6 +190,47 @@ func createPullRequest(ctx context.Context, client *github.Client,
 
 	fmt.Printf("PR created: %s\n", pr.GetHTMLURL())
 
+	return closeOldPullRequests(ctx, client, owner, repo, branch, hugoVersion, pr.GetNumber())
+}
+
+func closeOldPullRequests(ctx context.Context, client *github.Client,
+	owner, repo, branch, hugoVersion string, newNumber int) error {
+
+	// Collect all pages before closing PRs, which changes the list of open PRs.
+	opts := &github.PullRequestListOptions{State: "open", Base: branch}
+	var oldNumbers []int
+	for {
+		prs, resp, err := client.PullRequests.List(ctx, owner, repo, opts)
+		if err != nil {
+			return err
+		}
+		for _, pr := range prs {
+			number := pr.GetNumber()
+			oldVersion, ok := strings.CutPrefix(pr.GetTitle(), pullRequestTitlePrefix)
+			if !ok || number <= 0 || number >= newNumber {
+				continue
+			}
+			if pr.GetHead().GetRef() == getCommitBranch(oldVersion) &&
+				strings.EqualFold(pr.GetHead().GetRepo().GetFullName(), owner+"/"+repo) &&
+				isNewVersion(hugoVersion, oldVersion) {
+				oldNumbers = append(oldNumbers, number)
+			}
+		}
+		if resp.NextPage == 0 {
+			break
+		}
+		opts.Page = resp.NextPage
+	}
+
+	comment := github.IssueCommentRequest{Body: fmt.Sprintf("Replaced by #%d.", newNumber)}
+	for _, number := range oldNumbers {
+		if _, _, err := client.Issues.CreateComment(ctx, owner, repo, number, comment); err != nil {
+			return err
+		}
+		if _, _, err := client.PullRequests.Edit(ctx, owner, repo, number, &github.PullRequest{State: github.Ptr("closed")}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
