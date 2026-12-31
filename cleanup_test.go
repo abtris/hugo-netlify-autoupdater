@@ -158,7 +158,7 @@ func TestCleanupSupersededPRs(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			client, err := github.NewClient(github.WithURLs(github.Ptr(server.URL+"/"), nil))
+			client, err := github.NewClient(github.WithURLs(new(server.URL+"/"), nil))
 			if err != nil {
 				t.Fatal(err)
 			}

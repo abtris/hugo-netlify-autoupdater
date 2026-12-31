@@ -81,7 +81,7 @@ func cleanupSupersededPRs(ctx context.Context, client *github.Client, owner, rep
 			// A failed close can be retried on the next scheduled run.
 			err = commentOnce(ctx, client, owner, repo, number, userID, fmt.Sprintf("Superseded by #%d.", replacement))
 			if err == nil {
-				_, _, err = client.PullRequests.Edit(ctx, owner, repo, number, &github.PullRequest{State: github.Ptr("closed")})
+				_, _, err = client.PullRequests.Edit(ctx, owner, repo, number, &github.PullRequest{State: new("closed")})
 			}
 		}
 		if err != nil {
