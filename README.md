@@ -4,6 +4,7 @@
 - using cron for run [.github/workflows/scheduler.yml](https://github.com/abtris/hugo-netlify-autoupdater/blob/master/.github/workflows/scheduler.yml#L4)
 - compare current deployed version of Hugo in all blogs
 - create PR's for update version `netlify.toml` config
+- when a newer updater PR is open, comment on and close older open updater PRs created by the same authenticated account, in the same repository and base branch; failed cleanup is retried on later runs
 - available settings are in `config.toml` - source repository, target repositories and branch
 
 ## Dependencies

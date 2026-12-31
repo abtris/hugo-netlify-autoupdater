@@ -103,10 +103,10 @@ func getTree(ctx context.Context, client *github.Client, owner, repo string,
 	ref *github.Reference, filename, source string) (tree *github.Tree, err error) {
 
 	entries := []*github.TreeEntry{}
-	entries = append(entries, &github.TreeEntry{Path: github.Ptr(filename),
-		Type:    github.Ptr("blob"),
-		Content: github.Ptr(source),
-		Mode:    github.Ptr("100644"),
+	entries = append(entries, &github.TreeEntry{Path: new(filename),
+		Type:    new("blob"),
+		Content: new(source),
+		Mode:    new("100644"),
 	})
 	tree, _, err = client.Git.CreateTree(ctx, owner, repo, *ref.Object.SHA, entries)
 	return tree, err
@@ -147,7 +147,7 @@ func pushCommit(ctx context.Context, client *github.Client, owner, repo string,
 	ref.Object.SHA = newCommit.SHA
 	_, _, err = client.Git.UpdateRef(ctx, owner, repo, ref.GetRef(), github.UpdateRef{
 		SHA:   newCommit.GetSHA(),
-		Force: github.Ptr(false),
+		Force: new(false),
 	})
 	return err
 }
@@ -170,7 +170,7 @@ func createPullRequest(ctx context.Context, client *github.Client,
 	owner, repo, branch, hugoVersion, releaseURL, releaseInfo, commitBranch string) error {
 
 	prBranch := commitBranch
-	prSubject := fmt.Sprintf("[hugo-updater] Update Hugo to version %s", hugoVersion)
+	prSubject := updateTitlePrefix + hugoVersion
 	prDescription := getPullRequestBody(prSubject, releaseURL, releaseInfo)
 	baseBranch := branch
 	newPR := github.CreatePullRequest{
@@ -178,7 +178,7 @@ func createPullRequest(ctx context.Context, client *github.Client,
 		Head:                prBranch,
 		Base:                baseBranch,
 		Body:                &prDescription,
-		MaintainerCanModify: github.Ptr(true),
+		MaintainerCanModify: new(true),
 	}
 
 	pr, _, err := client.PullRequests.Create(ctx, owner, repo, newPR)
