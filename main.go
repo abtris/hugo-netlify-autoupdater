@@ -76,6 +76,9 @@ func main() {
 			} else {
 				log.Printf("PR branch (%s) already exists.\n", commitBranch)
 			}
+			if err := cleanupSupersededPRs(ctx, client, owner, repo, repository.Branch, hugoVersion); err != nil {
+				log.Printf("Could not clean up superseded PRs in %s/%s: %v", owner, repo, err)
+			}
 		} else {
 			log.Printf("No new version in %s/%s (current: %s)\n", owner, repo, deployVersion)
 		}

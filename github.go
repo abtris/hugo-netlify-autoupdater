@@ -170,7 +170,7 @@ func createPullRequest(ctx context.Context, client *github.Client,
 	owner, repo, branch, hugoVersion, releaseURL, releaseInfo, commitBranch string) error {
 
 	prBranch := commitBranch
-	prSubject := fmt.Sprintf("[hugo-updater] Update Hugo to version %s", hugoVersion)
+	prSubject := updateTitlePrefix + hugoVersion
 	prDescription := getPullRequestBody(prSubject, releaseURL, releaseInfo)
 	baseBranch := branch
 	newPR := github.CreatePullRequest{
